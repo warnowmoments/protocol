@@ -148,35 +148,41 @@
       <h2 class="sectionTitle">Stammdaten (lokal fürs PDF/Mail) + Schlüssel (zentral)</h2>
 
       <div class="row cols3">
-        <div>
-          <label>Vorgangsnummer (record_id) * (zentraler Schlüssel)</label>
-          <input id="record_id" type="text" required/>
-        </div>
-        <div>
-          <label>Kunde (Name) * (nur lokal)</label>
-          <input id="customerName" type="text" required/>
-        </div>
-        <div>
-          <label>E-Mail Kunde (für Protokoll) * (nur lokal)</label>
-          <input id="customerEmail" type="email" required/>
-        </div>
-      </div>
+  <div>
+    <label>Vorgangsnummer (recordid, zentraler Schlüssel)</label>
+    <input id="recordid" type="text" required>
+  </div>
+  <div>
+    <label>Kunde Name (automatisch aus AB, bei Bedarf änderbar)</label>
+    <input id="customerName" type="text" required>
+  </div>
+  <div>
+    <label>E-Mail Kunde (automatisch aus AB, bei Bedarf änderbar)</label>
+    <input id="customerEmail" type="email" required>
+  </div>
+</div>
 
-      <div class="row cols3" style="margin-top:10px;">
-        <div>
-          <label>Floß / Kennung</label>
-          <input id="raftId" type="text" value="Aurora"/>
-        </div>
-        <div>
-          <label>Buchungsreferenz *</label>
-          <input id="bookingRef" type="text" required/>
-        </div>
-        <div>
-          <label>Status</label>
-          <div class="pill" id="statePill">In Bearbeitung</div>
-          <div class="tiny" id="closedInfo" style="margin-top:6px;"></div>
-        </div>
-      </div>
+<div class="row cols3" style="margin-top:10px;">
+  <div>
+    <label>Floß Kennung</label>
+    <input id="raftId" type="text" value="Aurora">
+  </div>
+  <div>
+    <label>Buchungsreferenz / AB-Nummer</label>
+    <input id="bookingRef" type="text" required placeholder="z. B. AB-2026-055">
+    <div class="btns" style="margin-top:8px;">
+      <button type="button" class="ghost" id="btnLookupBooking">Kundendaten laden</button>
+    </div>
+    <div class="tiny" id="bookingLookupInfo" style="margin-top:6px;"></div>
+  </div>
+  <div>
+    <label>Telefon Kunde (automatisch aus AB, bei Bedarf änderbar)</label>
+    <input id="customerPhone" type="tel" placeholder="Telefonnummer">
+    <label style="margin-top:10px;">Status</label>
+    <div class="pill" id="statePill">In Bearbeitung</div>
+    <div class="tiny" id="closedInfo" style="margin-top:6px;"></div>
+  </div>
+</div>
 
       <div class="row cols3" style="margin-top:10px;">
         <div>
@@ -360,7 +366,7 @@ let camTarget = null;
 let fallbackTarget = null;
 const sigPads = {};
 let recordIdLocked = false;
-const standardFieldIds = ["bookingRef","raftId","handoverDate","handoverTime","handoverBy","idChecked","handoverNotes","returnDate","returnTime","returnBy","returnNotes"];
+const standardFieldIds = ['bookingRef','customerPhone','raftId','handoverDate','handoverTime','handoverBy','idChecked','handoverNotes','returnDate','returnTime','returnBy','returnNotes'];
 
 /* Busy + Auth gate */
 let busy = false;
@@ -550,12 +556,12 @@ function lockRecordIdIfNeeded(){
   if(recordIdLocked) return;
   if(anyHandoverSigPresent()){
     recordIdLocked = true;
-    const el = document.getElementById("record_id");
+    const el = document.getElementById("recordid");
     if(el){ el.setAttribute("readonly","readonly"); el.style.opacity = "0.9"; }
   }
 }
 function saveSensitiveLocal(){
-  const record_id = document.getElementById("record_id").value.trim();
+  const record_id = document.getElementById("recordid").value.trim();
   if(!record_id) return;
   const map = getLocalMap();
   
@@ -566,16 +572,17 @@ function saveSensitiveLocal(){
   });
 
   map[record_id] = {
-    customerName: document.getElementById("customerName").value.trim(),
-    customerEmail: document.getElementById("customerEmail").value.trim(),
-    draft: draft,
-    idFront: photos.id.front,
-    idBack: photos.id.back,
-    sigHCustomer: (sigPads.sigHCustomer?.isEmpty?.() ? null : sigPads.sigHCustomer.dataUrl()),
-    sigHStaff:    (sigPads.sigHStaff?.isEmpty?.() ? null : sigPads.sigHStaff.dataUrl()),
-    sigRCustomer: (sigPads.sigRCustomer?.isEmpty?.() ? null : sigPads.sigRCustomer.dataUrl()),
-    sigRStaff:    (sigPads.sigRStaff?.isEmpty?.() ? null : sigPads.sigRStaff.dataUrl())
-  };
+    customerName: document.getElementById('customerName').value.trim(),
+  customerEmail: document.getElementById('customerEmail').value.trim(),
+  customerPhone: document.getElementById('customerPhone')?.value.trim() || '',
+  draft: draft,
+  idFront: photos.id.front,
+  idBack: photos.id.back,
+  sigHCustomer: sigPads.sigHCustomer?.isEmpty?.() ? null : sigPads.sigHCustomer.dataUrl(),
+  sigHStaff: sigPads.sigHStaff?.isEmpty?.() ? null : sigPads.sigHStaff.dataUrl(),
+  sigRCustomer: sigPads.sigRCustomer?.isEmpty?.() ? null : sigPads.sigRCustomer.dataUrl(),
+  sigRStaff: sigPads.sigRStaff?.isEmpty?.() ? null : sigPads.sigRStaff.dataUrl()
+};
   setLocalMap(map);
   lockRecordIdIfNeeded();
 }
@@ -621,15 +628,20 @@ function syncIdPhotoUI(doSave=true){
   updatePhaseLocks();
 }
 function rehydrateLocalForCurrentRecord(){
-  const record_id = document.getElementById("record_id").value.trim();
+  const record_id = document.getElementById("recordid").value.trim();
   if(!record_id) return;
   const local = loadSensitiveLocal(record_id);
   if(!local) return;
 
-  if(!document.getElementById("customerName").value.trim() && local.customerName)
-    document.getElementById("customerName").value = local.customerName;
-  if(!document.getElementById("customerEmail").value.trim() && local.customerEmail)
-    document.getElementById("customerEmail").value = local.customerEmail;
+  if (!document.getElementById('customerName').value.trim() && local.customerName) {
+  document.getElementById('customerName').value = local.customerName;
+}
+if (!document.getElementById('customerEmail').value.trim() && local.customerEmail) {
+  document.getElementById('customerEmail').value = local.customerEmail;
+}
+if (!document.getElementById('customerPhone')?.value.trim() && local.customerPhone) {
+  document.getElementById('customerPhone').value = local.customerPhone;
+}
 
   if(local.draft){
     standardFieldIds.forEach(id => {
@@ -1111,11 +1123,11 @@ document.getElementById("fallbackFile").addEventListener("change", async (e)=>{
 
 /* Validation */
 function requireBaseFields(){
-  const ids = ["record_id","bookingRef","customerName","customerEmail"];
+  const ids = ["recordid","bookingRef","customerName","customerEmail","customerPhone"];
   for(const id of ids){
     const el = document.getElementById(id);
-    if(!el.checkValidity()){
-      el.reportValidity();
+    if(!el?.checkValidity()){
+      el?.reportValidity();
       return false;
     }
   }
@@ -1149,7 +1161,7 @@ function validatePhase(phase){
 
 /* Central record */
 function collectCentralRecord(){
-  const record_id = document.getElementById("record_id").value.trim();
+  const record_id = document.getElementById("recordid").value.trim();
 
   const booking_ref = document.getElementById("bookingRef").value.trim();
   const resource_id = document.getElementById("raftId").value.trim();
@@ -1223,6 +1235,57 @@ async function loadCentralRecord(recordId){
   return data;
 }
 
+async function fillCustomerByBookingRef() {
+  if (!isAuthed) return;
+
+  const bookingRefEl = document.getElementById('bookingRef');
+  const customerNameEl = document.getElementById('customerName');
+  const customerEmailEl = document.getElementById('customerEmail');
+  const customerPhoneEl = document.getElementById('customerPhone');
+  const infoEl = document.getElementById('bookingLookupInfo');
+
+  const ref = String(bookingRefEl?.value || '').trim();
+  if (!ref) {
+    if (infoEl) infoEl.textContent = '';
+    return;
+  }
+
+  try {
+    if (infoEl) infoEl.textContent = 'Suche Kundendaten zur AB-Nummer ...';
+
+    const { data, error } = await sb
+      .from('wm_bookings')
+      .select('id, ref, customer, customer_email, customer_phone')
+      .eq('ref', ref)
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      if (infoEl) infoEl.textContent = 'Keine Buchung zu dieser AB-Nummer gefunden.';
+      showToast('Keine Buchung zu dieser AB-Nummer gefunden.', 'error');
+      return;
+    }
+
+    customerNameEl.value = data.customer || '';
+    customerEmailEl.value = data.customer_email || '';
+    if (customerPhoneEl) customerPhoneEl.value = data.customer_phone || '';
+
+    saveSensitiveLocal();
+
+    if (infoEl) {
+      infoEl.textContent = 'Kundendaten wurden aus der Buchung übernommen.';
+    }
+
+    showToast('Kundendaten geladen.', 'success');
+  } catch (err) {
+    console.error(err);
+    if (infoEl) infoEl.textContent = 'Kundendaten konnten nicht geladen werden.';
+    showToast('Kundendaten konnten nicht geladen werden: ' + (err.message || String(err)), 'error');
+  }
+}
+
 /* Save / Load */
 async function savePhase(phase){
   if(!isAuthed || busy) return;
@@ -1293,7 +1356,7 @@ async function openRecord(recordId){
   if(!isAuthed) return;
 
   const central = await loadCentralRecord(recordId);
-  document.getElementById("record_id").value = recordId;
+  document.getElementById("recordid").value = recordId;
 
   // UI-Felder aus DB setzen (wenn vorhanden)
   if(central){
@@ -1327,6 +1390,7 @@ async function openRecord(recordId){
   if(local){
     document.getElementById("customerName").value = local.customerName || "";
     document.getElementById("customerEmail").value = local.customerEmail || "";
+    document.getElementById("customerPhone").value = local.customerPhone || "";
 
     if(local.draft){
       standardFieldIds.forEach(id => {
@@ -1361,7 +1425,10 @@ async function clearSaved(){
   if(!isAuthed) return;
   const ok = confirm("Wirklich ALLE zentral gespeicherten Vorgänge löschen?");
   if(!ok) return;
-  const { error } = await sb.from(TABLE_PROTOCOLS).delete().neq("record_id","");
+  const { error } = await sb
+  .from(TABLE_PROTOCOLS)
+  .delete()
+  .not("record_id", "is", null);
   if(error){ showToast("Löschen fehlgeschlagen: " + error.message, "error"); return; }
   document.getElementById("savedList").textContent = "Gelöscht.";
   showToast("Alle Datenbank-Einträge gelöscht!", "success");
@@ -1372,15 +1439,17 @@ function resetAll(){
   if(!isAuthed) return;
   closedAt = null;
   recordIdLocked = false;
-  const ridEl = document.getElementById("record_id");
+  const ridEl = document.getElementById("recordid");
   ridEl.removeAttribute("readonly");
   ridEl.style.opacity = "";
 
-  document.getElementById("record_id").value = suggestRecordId();
+  document.getElementById("recordid").value = suggestRecordId();
   document.getElementById("bookingRef").value = "";
   document.getElementById("raftId").value = "Aurora";
   document.getElementById("customerName").value = "";
   document.getElementById("customerEmail").value = "";
+  document.getElementById("customerPhone").value = "";
+  document.getElementById("bookingLookupInfo").textContent = "";
 
   photos.id.front = {dataUrl:null,name:null};
   photos.id.back  = {dataUrl:null,name:null};
@@ -1421,7 +1490,7 @@ function mailSubject(){
 }
 
 function mailBody(phase){
-  const rid = document.getElementById("record_id").value.trim();
+  const rid = document.getElementById("recordid").value.trim();
   const raft = document.getElementById("raftId").value.trim();
   const kind = (phase==="handover") ? "Übergabeprotokoll" : "Rückgabeprotokoll";
   return [
@@ -1478,7 +1547,7 @@ async function generatePdfBlob(phase){
     const jsPDF = window.jspdf.jsPDF;
     const pdf = new jsPDF("p","mm","a4");
 
-    const recordId = document.getElementById("record_id").value.trim();
+    const recordId = document.getElementById("recordid").value.trim();
     const customerName = document.getElementById("customerName").value.trim();
     const raftId = document.getElementById("raftId").value.trim();
     const bookingRef = document.getElementById("bookingRef").value.trim();
@@ -1693,7 +1762,7 @@ async function init(){
   renderChecklist("handover");
   renderChecklist("return");
 
-  const recordEl = document.getElementById("record_id"); if(recordEl) recordEl.value = suggestRecordId();
+  const recordEl = document.getElementById("recordid"); if(recordEl) recordEl.value = suggestRecordId();
   const hDateEl = document.getElementById("handoverDate"); if(hDateEl) hDateEl.value = nowLocalDate();
   const hTimeEl = document.getElementById("handoverTime"); if(hTimeEl) hTimeEl.value = nowLocalTime();
   const rDateEl = document.getElementById("returnDate"); if(rDateEl) rDateEl.value = nowLocalDate();
@@ -1709,6 +1778,22 @@ async function init(){
       el._saveT = setTimeout(saveSensitiveLocal, 800);
     });
   });
+
+  document.getElementById('btnLookupBooking')?.addEventListener('click', fillCustomerByBookingRef);
+
+  document.getElementById('bookingRef')?.addEventListener('blur', fillCustomerByBookingRef);
+
+  document.getElementById('bookingRef')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      fillCustomerByBookingRef();
+    }
+  });
+
+  document.getElementById('customerName')?.addEventListener('input', saveSensitiveLocal);
+  document.getElementById('customerEmail')?.addEventListener('input', saveSensitiveLocal);
+  document.getElementById('customerPhone')?.addEventListener('input', saveSensitiveLocal);
+  document.getElementById('bookingRef')?.addEventListener('input', saveSensitiveLocal);
 
   sb.auth.onAuthStateChange((event, session) => {
     if(session?.user) setAuthState(true, session.user.email);
