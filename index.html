@@ -189,7 +189,6 @@
           <label>Gespeicherte Vorgänge (zentral)</label>
           <div class="btns">
             <button type="button" class="ghost" onclick="refreshSaved()">Liste aktualisieren</button>
-            <button type="button" class="danger" onclick="clearSaved()">Alle (zentral) löschen</button>
           </div>
         </div>
         <div>
@@ -1422,16 +1421,9 @@ async function openRecord(recordId){
 }
 
 async function clearSaved(){
-  if(!isAuthed) return;
-  const ok = confirm("Wirklich ALLE zentral gespeicherten Vorgänge löschen?");
-  if(!ok) return;
-  const { error } = await sb
-  .from(TABLE_PROTOCOLS)
-  .delete()
-  .not("record_id", "is", null);
-  if(error){ showToast("Löschen fehlgeschlagen: " + error.message, "error"); return; }
-  document.getElementById("savedList").textContent = "Gelöscht.";
-  showToast("Alle Datenbank-Einträge gelöscht!", "success");
+  // Seit 11.11.2026 deaktiviert: Übergabe-/Rückgabeprotokolle sind Nachweise
+  // (z. B. bei Schäden) und werden nicht mehr aus dem Tool heraus gelöscht.
+  showToast("Protokolle können nicht mehr gesammelt gelöscht werden. Bei Bedarf bitte an die Geschäftsleitung wenden.", "error");
 }
 
 /* Reset */
