@@ -347,8 +347,8 @@ const PDF_LOGO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwM
 // Pflichtangaben nach § 35a GmbHG: Firma mit Rechtsform, Sitz, Registergericht, HRB,
 // alle Geschäftsführer mit ausgeschriebenem Vornamen; dazu die USt-IdNr.
 const PDF_FOOTER_LINES = [
-  `${COMPANY.name} | Geschäftsführer: Christoph Völz, Jens Lindloff-Rühse`,
-  `Sitz der Gesellschaft: Rostock | Registergericht: Amtsgericht Rostock | HRB 17240 | USt-IdNr.: DE460718060`
+  `CJ WARNOW MOMENTS UG (haftungsbeschränkt) | Geschäftsführer: Christoph Völz, Jens Lindloff-Rühse | USt-IdNr.: DE460718060`,
+  `Sitz der Gesellschaft: Rostock | Registergericht: Amtsgericht Rostock | Handelsregisternummer: HRB 17240`
 ];
 
 /* Supabase */
@@ -1554,16 +1554,17 @@ function addPdfFooter(pdf){
       const w = pdf.internal.pageSize.getWidth();
       const h = pdf.internal.pageSize.getHeight();
       pdf.setFont(undefined, "normal");
-      pdf.setTextColor(90,100,120);
-      // Schrift so groß wie möglich (höchstens 9 pt), aber jede Zeile passt mit Rand auf die Seite
-      let size = 9;
+      pdf.setTextColor(102,102,102);
+      // wie auf den Rechnungen: Linie, darunter zwei Zeilen links bündig; Schrift höchstens 7,5 pt
+      let size = 7.5;
       pdf.setFontSize(size);
-      while(size > 6 && Math.max(...PDF_FOOTER_LINES.map(l => pdf.getTextWidth(l))) > w - 24){
+      while(size > 6 && Math.max(...PDF_FOOTER_LINES.map(l => pdf.getTextWidth(l))) > w - 40){
         size -= 0.5;
         pdf.setFontSize(size);
       }
-      pdf.text(PDF_FOOTER_LINES[0], w/2, h-12, { align:"center" });
-      pdf.text(PDF_FOOTER_LINES[1], w/2, h-7,  { align:"center" });
+      pdf.setDrawColor(29,51,74); pdf.setLineWidth(0.3); pdf.line(20, h-17, w-20, h-17);
+      pdf.text(PDF_FOOTER_LINES[0], 20, h-12.5);
+      pdf.text(PDF_FOOTER_LINES[1], 20, h-8.5);
     }
   }catch(e){}
 }
@@ -1590,40 +1591,53 @@ async function generatePdfBlob(phase){
     const title = (phase==="handover") ? "Übergabeprotokoll" : "Rückgabeprotokoll";
     let y = 16;
 
-    // Kopf: Logo links, Titel rechts, Trennlinie
-    const logoOk = await addImageContain(pdf, PDF_LOGO, "JPEG", 20, 9, 48, 15);
-    pdf.setTextColor(11,42,58);
-    pdf.setFontSize(16);
-    pdf.setFont(undefined, "bold");
-    if(logoOk){
-      pdf.text(title, 190, 19, { align:"right" });
-      pdf.setDrawColor(29,51,74);
-      pdf.setLineWidth(0.3);
-      pdf.line(20, 27, 190, 27);
-      y = 35;
-    }else{
-      pdf.text("Warnow Moments – " + title, 105, y, { align:"center" });
-      y += 10;
-    }
+    // Kopf im Stil der Rechnungen: Logo links, Firmenangaben rechts, dunkelblaue Linie
+    const logoOk = await addImageContain(pdf, PDF_LOGO, "JPEG", 20, 10, 52, 17);
+    pdf.setFont(undefined, "bold"); pdf.setFontSize(8.5); pdf.setTextColor(29,51,74);
+    pdf.text(logoOk ? "CJ WARNOW MOMENTS UG (haftungsbeschränkt)" : "CJ WARNOW MOMENTS UG (haftungsbeschränkt) – Warnow Moments", 190, 13, { align:"right" });
+    pdf.setFont(undefined, "normal"); pdf.setFontSize(8); pdf.setTextColor(71,85,105);
+    ["Am Strande 18", "18055 Rostock", "Tel: 0162 94 97 049", "E-Mail: kontakt@warnowmoments.de"].forEach((t, i) => pdf.text(t, 190, 17.5 + i * 4, { align:"right" }));
+    pdf.setDrawColor(29,51,74); pdf.setLineWidth(0.6); pdf.line(20, 34, 190, 34);
 
-    pdf.setFontSize(11);
+    // Kunde links, Vorgangsdaten rechts im Kasten
+    const deDate = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || "")); return m ? m[3] + "." + m[2] + "." + m[1] : (v || "-"); };
+    const customerEmail = document.getElementById("customerEmail").value.trim();
+    const datum = phase === "handover" ? handoverDate : returnDate;
+    const zeit = phase === "handover" ? handoverTime : returnTime;
+    const durch = phase === "handover" ? handoverBy : returnBy;
+    const metaRows = [
+      ["Buchungsreferenz:", bookingRef || "-"],
+      ["Vorgang:", recordId || "-"],
+      ["Floß:", raftId || "-"],
+      [(phase === "handover" ? "Übergabe" : "Rückgabe") + ":", deDate(datum) + (zeit ? ", " + zeit + " Uhr" : "")],
+      ["Durchgeführt von:", durch || "-"]
+    ];
+    const boxTop = 41, boxH = 6 + metaRows.length * 5;
+    pdf.setDrawColor(203,213,225); pdf.setLineWidth(0.3);
+    pdf.roundedRect(110, boxTop, 80, boxH, 2, 2, "S");
+    metaRows.forEach((r, i) => {
+      const ry = boxTop + 6 + i * 5;
+      pdf.setFont(undefined, "bold"); pdf.setFontSize(8.5); pdf.setTextColor(71,85,105); pdf.text(r[0], 114, ry);
+      pdf.setFont(undefined, "normal"); pdf.setTextColor(17,24,39);
+      pdf.text(pdf.splitTextToSize(String(r[1]), 40)[0], 186, ry, { align:"right" });
+    });
+    pdf.setFont(undefined, "normal"); pdf.setFontSize(7.5); pdf.setTextColor(100,116,139); pdf.text("Kunde", 20, boxTop + 4);
+    pdf.setFont(undefined, "bold"); pdf.setFontSize(11); pdf.setTextColor(17,24,39);
+    const nameLines = pdf.splitTextToSize(customerName || "-", 82);
+    pdf.text(nameLines, 20, boxTop + 10);
+    pdf.setFont(undefined, "normal"); pdf.setFontSize(9.5);
+    if(customerEmail) pdf.text("E-Mail: " + customerEmail, 20, boxTop + 10 + nameLines.length * 5 + 1);
+
+    // Titel abgesetzt mit orangem Strich
+    y = boxTop + boxH + 13;
+    pdf.setFont(undefined, "bold"); pdf.setFontSize(17); pdf.setTextColor(29,51,74);
+    pdf.text(title.toUpperCase(), 20, y, { charSpace: 0.8 });
+    pdf.setDrawColor(217,138,61); pdf.setLineWidth(1); pdf.line(20, y + 3.5, 35, y + 3.5);
+    y += 13;
+
+    pdf.setFontSize(10);
     pdf.setFont(undefined, "normal");
     pdf.setTextColor(11,18,32);
-
-    pdf.text("Buchungsreferenz: " + bookingRef, 20, y); y += 6;
-    pdf.text("Vorgang: " + recordId, 20, y); y += 6;
-    pdf.text("Floß: " + raftId, 20, y); y += 6;
-    pdf.text("Kunde: " + customerName, 20, y); y += 6;
-    const customerEmail = document.getElementById("customerEmail").value.trim();
-    if(customerEmail){ pdf.text("E-Mail: " + customerEmail, 20, y); y += 6; }
-
-    if(phase==="handover"){
-      pdf.text("Übergabe Datum/Uhrzeit: " + (handoverDate || "-") + " " + (handoverTime || ""), 20, y); y += 6;
-      pdf.text("Übergabe durchgeführt von: " + (handoverBy || "-"), 20, y); y += 8;
-    }else{
-      pdf.text("Rückgabe Datum/Uhrzeit: " + (returnDate || "-") + " " + (returnTime || ""), 20, y); y += 6;
-      pdf.text("Rückgabe durchgeführt von: " + (returnBy || "-"), 20, y); y += 8;
-    }
 
     pdf.setFont(undefined, "bold"); pdf.setTextColor(11,42,58);
     pdf.text("Hinweise", 20, y); y += 6;
