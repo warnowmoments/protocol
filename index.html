@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
-  <title>Warnow Moments Übergabe Rückgabe – Aurora v15.1</title>
+  <title>Warnow Moments Übergabe Rückgabe – Aurora v15.2</title>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -118,7 +118,7 @@
         <img id="brandLogoImg" alt="Warnow Moments Logo" style="display:none"/>
         <div class="brandTitle">
           <h1>Übergabe & Rückgabe – Floß „Aurora"</h1>
-          <div class="sub">v15.1 · Ausweiskopie nur mit Einwilligung</div>
+          <div class="sub">v15.2 · Ausweiskopie nur mit Einwilligung</div>
         </div>
       </div>
 
@@ -377,6 +377,9 @@ const photos = { id:{ front:{dataUrl:null,name:null}, back:{dataUrl:null,name:nu
    nur lokal auf dem Gerät, nie im PDF; Löschung mit der Rückgabe, spätestens nach ID_PHOTO_MAX_DAYS Tagen. */
 let idConsent = { given:false, at:null };
 const ID_PHOTO_MAX_DAYS = 7;
+/* Datenschutzerklärung Abschnitt 10: Protokolle 12 Monate nach der Rückgabe löschen.
+   Gilt auch für die Kopien auf diesem Gerät (Kontaktdaten, Unterschriften). */
+const LOCAL_RECORD_MAX_DAYS = 365;
 let camStream = null;
 let camFacing = "environment";
 let camTarget = null;
@@ -590,6 +593,7 @@ function saveSensitiveLocal(){
   });
 
   map[record_id] = {
+    savedAt: new Date().toISOString(),
     customerName: document.getElementById('customerName').value.trim(),
   customerEmail: document.getElementById('customerEmail').value.trim(),
   customerPhone: document.getElementById('customerPhone')?.value.trim() || '',
@@ -735,6 +739,28 @@ function purgeOldIdPhotos(){
         if(ph?.dataUrl && (!ph.stamped || !Number.isFinite(t) || t < limit)) photos.id[side] = emptyIdPhoto();
       }
     }
+    return removed;
+  }catch(e){ return 0; }
+}
+/* Gerätekopien eines Vorgangs 12 Monate nach Rückgabe (sonst Übergabe) löschen */
+function purgeOldLocalRecords(){
+  try{
+    const map = getLocalMap();
+    const now = Date.now();
+    const limit = now - LOCAL_RECORD_MAX_DAYS * 24 * 3600 * 1000;
+    const current = (document.getElementById("recordid")?.value || "").trim();
+    let changed = false, removed = 0;
+    for(const rid of Object.keys(map)){
+      const e = map[rid];
+      if(!e || typeof e !== "object"){ delete map[rid]; changed = true; continue; }
+      const d = e.draft || {};
+      let ref = Date.parse(d.returnDate || "");
+      if(!Number.isFinite(ref)) ref = Date.parse(d.handoverDate || "");
+      if(!Number.isFinite(ref)) ref = Date.parse(e.savedAt || "");
+      if(!Number.isFinite(ref)){ e.savedAt = new Date(now).toISOString(); changed = true; continue; }
+      if(ref < limit && rid !== current){ delete map[rid]; removed++; changed = true; }
+    }
+    if(changed) setLocalMap(map);
     return removed;
   }catch(e){ return 0; }
 }
@@ -1966,6 +1992,7 @@ function updateShareStatus(){
 async function init(){
   setNetStatus();
   purgeOldIdPhotos();
+  purgeOldLocalRecords();
   try {
     sigPads.sigHCustomer = setupSignature("sigHCustomer");
     sigPads.sigHStaff = setupSignature("sigHStaff");
