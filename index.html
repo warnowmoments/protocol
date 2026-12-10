@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
-  <title>Warnow Moments Übergabe Rückgabe – Aurora v15.0</title>
+  <title>Warnow Moments Übergabe Rückgabe – Aurora v15.1</title>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -65,6 +65,9 @@
     .req{ font-size:11px; color:#991b1b; border:1px solid #fecaca; background:#fff1f2; padding:2px 6px; border-radius:999px; }
     .chk{ display:inline-flex; align-items:center; gap:8px; border:1px solid var(--line); background:#fff; border-radius:10px; height:var(--ctlH); min-height:var(--ctlH); padding:0 12px; line-height:1; white-space:nowrap; margin:0; }
     .chk input{ width:auto; margin:0; }
+    .consentBox{ margin-top:10px; border:1px solid #fde68a; background:#fffbeb; border-radius:10px; padding:8px 10px; }
+    .consentLbl{ display:flex; gap:8px; align-items:flex-start; font-size:13px; color:var(--txt); margin:0 0 4px; cursor:pointer; }
+    .consentLbl input{ width:auto; margin:2px 0 0; flex:0 0 auto; }
     .photoThumb{ width:100%; max-height:190px; object-fit:contain; margin-top:8px; border:1px solid var(--line); border-radius:10px; background:#fff; display:none; }
     .sigBox{ border:1px dashed rgba(11,42,58,.35); border-radius:12px; padding:10px; background:linear-gradient(180deg, #f5f9ff, #ffffff); }
     canvas.sig{ width:100%; height:170px; background:#ffffff; border:1px solid var(--line); border-radius:10px; touch-action:none; -webkit-user-select:none; user-select:none; }
@@ -115,7 +118,7 @@
         <img id="brandLogoImg" alt="Warnow Moments Logo" style="display:none"/>
         <div class="brandTitle">
           <h1>Übergabe & Rückgabe – Floß „Aurora"</h1>
-          <div class="sub">v15.0 · Supabase Schema-match</div>
+          <div class="sub">v15.1 · Ausweiskopie nur mit Einwilligung</div>
         </div>
       </div>
 
@@ -223,17 +226,23 @@
               <option value="Führerschein">Führerschein</option>
               <option value="Sonstiges">Sonstiges</option>
             </select>
-            <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
-              <button type="button" class="ghost" onclick="startCapture({type:'id', side:'front'})">Foto Ausweis Vorne</button>
-              <button type="button" class="ghost" onclick="clearTargetPhoto({type:'id', side:'front'})">Löschen</button>
-              <div class="tiny" id="idFrontInfo" style="width:100%"></div>
-              <img id="idFrontImg" class="photoThumb" alt="Vorderseite">
+            <div class="consentBox">
+              <label class="consentLbl" for="idConsent"><input type="checkbox" id="idConsent" onchange="setIdConsent(this.checked)"> Der Mieter ist einverstanden, dass sein Ausweis fotografiert wird (Ausweiskopie).</label>
+              <div class="tiny">Freiwillig: Ohne Einwilligung wird kein Foto gemacht, die Übergabe geht trotzdem. Das Foto wird als „KOPIE“ gekennzeichnet, bleibt nur auf diesem Gerät, kommt nicht ins Protokoll-PDF und wird mit der Rückgabe gelöscht (spätestens nach 7 Tagen). Nicht benötigte Angaben (z. B. Zugangs- und Seriennummer) darf der Mieter abdecken.</div>
             </div>
-            <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
-              <button type="button" class="ghost" onclick="startCapture({type:'id', side:'back'})">Foto Ausweis Hinten</button>
-              <button type="button" class="ghost" onclick="clearTargetPhoto({type:'id', side:'back'})">Löschen</button>
-              <div class="tiny" id="idBackInfo" style="width:100%"></div>
-              <img id="idBackImg" class="photoThumb" alt="Rückseite">
+            <div id="idPhotoArea">
+              <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="ghost idCapBtn" onclick="startCapture({type:'id', side:'front'})">Foto Ausweis Vorne</button>
+                <button type="button" class="ghost" onclick="clearTargetPhoto({type:'id', side:'front'})">Löschen</button>
+                <div class="tiny" id="idFrontInfo" style="width:100%"></div>
+                <img id="idFrontImg" class="photoThumb" alt="Vorderseite (Kopie)">
+              </div>
+              <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="button" class="ghost idCapBtn" onclick="startCapture({type:'id', side:'back'})">Foto Ausweis Hinten</button>
+                <button type="button" class="ghost" onclick="clearTargetPhoto({type:'id', side:'back'})">Löschen</button>
+                <div class="tiny" id="idBackInfo" style="width:100%"></div>
+                <img id="idBackImg" class="photoThumb" alt="Rückseite (Kopie)">
+              </div>
             </div>
           </div>
           <div>
@@ -364,6 +373,10 @@ let closedAt = null;
 let handoverItems = [];
 let returnItems = [];
 const photos = { id:{ front:{dataUrl:null,name:null}, back:{dataUrl:null,name:null} } };
+/* Ausweiskopie: nur mit Einwilligung (§ 20 Abs. 2 PAuswG, Art. 6 Abs. 1 lit. a DSGVO), als KOPIE gestempelt,
+   nur lokal auf dem Gerät, nie im PDF; Löschung mit der Rückgabe, spätestens nach ID_PHOTO_MAX_DAYS Tagen. */
+let idConsent = { given:false, at:null };
+const ID_PHOTO_MAX_DAYS = 7;
 let camStream = null;
 let camFacing = "environment";
 let camTarget = null;
@@ -430,6 +443,7 @@ function setAuthState(authed, userEmail){
     }
   }
   setBusy(busy);
+  try{ syncIdConsentUI(); }catch(e){}
 
   if(!isAuthed){
     const box = document.getElementById("savedList");
@@ -582,6 +596,7 @@ function saveSensitiveLocal(){
   draft: draft,
   idFront: photos.id.front,
   idBack: photos.id.back,
+  idConsent: idConsent,
   sigHCustomer: sigPads.sigHCustomer?.isEmpty?.() ? null : sigPads.sigHCustomer.dataUrl(),
   sigHStaff: sigPads.sigHStaff?.isEmpty?.() ? null : sigPads.sigHStaff.dataUrl(),
   sigRCustomer: sigPads.sigRCustomer?.isEmpty?.() ? null : sigPads.sigRCustomer.dataUrl(),
@@ -610,14 +625,129 @@ function drawDataUrlOnCanvas(canvasId, dataUrl){
   };
   img.src = dataUrl;
 }
+function hasIdPhotos(){ return !!(photos.id.front.dataUrl || photos.id.back.dataUrl); }
+function emptyIdPhoto(){ return { dataUrl:null, name:null }; }
+function syncIdConsentUI(){
+  const cb = document.getElementById("idConsent");
+  if(cb){
+    cb.checked = !!idConsent.given;
+    cb.disabled = !isAuthed || !!closedAt;
+  }
+  document.querySelectorAll("#idPhotoArea .idCapBtn").forEach(b=>{
+    b.disabled = !isAuthed || !idConsent.given || !!closedAt;
+    b.title = idConsent.given ? "" : "Erst die Einwilligung des Mieters ankreuzen";
+  });
+}
+function setIdConsent(checked){
+  if(!isAuthed){ syncIdConsentUI(); return; }
+  if(!checked && hasIdPhotos()){
+    if(!confirm("Einwilligung zurücknehmen? Die Ausweisfotos werden dann sofort von diesem Gerät gelöscht.")){
+      syncIdConsentUI();
+      return;
+    }
+    photos.id.front = emptyIdPhoto();
+    photos.id.back = emptyIdPhoto();
+    showToast("Ausweisfotos gelöscht.", "success");
+  }
+  idConsent = checked ? { given:true, at:new Date().toISOString() } : { given:false, at:null };
+  syncIdPhotoUI(true);
+}
+/* Stempelt „KOPIE“ dauerhaft ins Bild (diagonal + Fußband), § 20 Abs. 2 PAuswG */
+function stampKopie(dataUrl){
+  return new Promise((res)=>{
+    if(!dataUrl) return res(null);
+    const img = new Image();
+    img.onload = ()=>{
+      try{
+        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const diag = Math.sqrt(w*w + h*h);
+        const fs = Math.max(24, Math.round(Math.min(w, h) / 6));
+        ctx.save();
+        ctx.translate(w/2, h/2);
+        ctx.rotate(-Math.atan2(h, w));
+        ctx.font = "bold " + fs + "px Arial, Helvetica, sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(2, Math.round(fs / 14));
+        ctx.strokeStyle = "rgba(255,255,255,0.45)";
+        ctx.fillStyle = "rgba(220,38,38,0.34)";
+        const unit = "KOPIE   ";
+        const line = unit.repeat(Math.ceil(diag / Math.max(1, ctx.measureText(unit).width)) + 2);
+        const step = fs * 2.2;
+        for(let yy = -diag/2; yy <= diag/2; yy += step){
+          const off = (Math.round(yy / step) % 2) * fs * 1.5;
+          ctx.strokeText(line, off, yy);
+          ctx.fillText(line, off, yy);
+        }
+        ctx.restore();
+
+        const band = Math.max(22, Math.round(h * 0.075));
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.fillRect(0, h - band, w, band);
+        const d = new Date();
+        const txt = "KOPIE – nur zur Identitätsprüfung (Floßmiete Warnow Moments) – " + pad2(d.getDate()) + "." + pad2(d.getMonth()+1) + "." + d.getFullYear();
+        let bfs = Math.round(band * 0.5);
+        ctx.font = "bold " + bfs + "px Arial, Helvetica, sans-serif";
+        while(bfs > 8 && ctx.measureText(txt).width > w * 0.96){
+          bfs -= 1;
+          ctx.font = "bold " + bfs + "px Arial, Helvetica, sans-serif";
+        }
+        ctx.fillStyle = "#b91c1c";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(txt, w/2, h - band/2);
+
+        res(c.toDataURL("image/jpeg", 0.75));
+      }catch(e){ res(null); }
+    };
+    img.onerror = ()=>res(null);
+    img.src = dataUrl;
+  });
+}
+/* Ausweisfotos ohne KOPIE-Stempel (alte Version) oder älter als ID_PHOTO_MAX_DAYS von diesem Gerät löschen */
+function purgeOldIdPhotos(){
+  try{
+    const map = getLocalMap();
+    const limit = Date.now() - ID_PHOTO_MAX_DAYS * 24 * 3600 * 1000;
+    let removed = 0;
+    for(const rid of Object.keys(map)){
+      const e = map[rid];
+      if(!e) continue;
+      for(const k of ["idFront","idBack"]){
+        const ph = e[k];
+        if(!ph?.dataUrl) continue;
+        const t = Date.parse(ph.takenAt || "");
+        if(!ph.stamped || !Number.isFinite(t) || t < limit){
+          e[k] = emptyIdPhoto();
+          removed++;
+        }
+      }
+    }
+    if(removed){
+      setLocalMap(map);
+      for(const side of ["front","back"]){
+        const ph = photos.id[side];
+        const t = Date.parse(ph?.takenAt || "");
+        if(ph?.dataUrl && (!ph.stamped || !Number.isFinite(t) || t < limit)) photos.id[side] = emptyIdPhoto();
+      }
+    }
+    return removed;
+  }catch(e){ return 0; }
+}
 function syncIdPhotoUI(doSave=true){
   const iF = document.getElementById("idFrontInfo");
   const iB = document.getElementById("idBackInfo");
   const imgF = document.getElementById("idFrontImg");
   const imgB = document.getElementById("idBackImg");
 
-  if(iF) iF.textContent = photos.id.front.name ? photos.id.front.name : "";
-  if(iB) iB.textContent = photos.id.back.name ? photos.id.back.name : "";
+  const info = ph => ph.dataUrl ? ("Kopie gespeichert, nur auf diesem Gerät" + (ph.takenAt ? " (" + new Date(ph.takenAt).toLocaleString("de-DE") + ")" : "")) : "";
+  if(iF) iF.textContent = info(photos.id.front);
+  if(iB) iB.textContent = info(photos.id.back);
+  syncIdConsentUI();
 
   if(imgF){
     if(photos.id.front.dataUrl){ imgF.src = photos.id.front.dataUrl; imgF.style.display = "block"; }
@@ -654,8 +784,9 @@ if (!document.getElementById('customerPhone')?.value.trim() && local.customerPho
     });
   }
 
-  if(!photos.id.front.dataUrl && local.idFront?.dataUrl) photos.id.front = local.idFront;
-  if(!photos.id.back.dataUrl && local.idBack?.dataUrl) photos.id.back = local.idBack;
+  if(!idConsent.given && local.idConsent?.given) idConsent = local.idConsent;
+  if(!photos.id.front.dataUrl && local.idFront?.dataUrl && local.idFront.stamped) photos.id.front = local.idFront;
+  if(!photos.id.back.dataUrl && local.idBack?.dataUrl && local.idBack.stamped) photos.id.back = local.idBack;
 
   syncIdPhotoUI(false);
 
@@ -1023,6 +1154,11 @@ function closeFileModal(){
 }
 async function startCapture(target){
   if(!isAuthed) return;
+  if(target.type==="id" && !idConsent.given){
+    showToast("Ausweisfoto nur mit Einwilligung: bitte erst das Kästchen ankreuzen.", "error");
+    syncIdConsentUI();
+    return;
+  }
   camTarget = target;
 
   if(isSecureCameraPossible()){
@@ -1044,10 +1180,12 @@ async function switchCam(){
   camFacing = (camFacing==="environment") ? "user" : "environment";
   await startCamStream();
 }
-function setTargetPhoto(target, dataUrl, name){
+async function setTargetPhoto(target, dataUrl, name){
   if(target.type==="id"){
-    photos.id[target.side].dataUrl = dataUrl;
-    photos.id[target.side].name = name;
+    if(!idConsent.given){ showToast("Ohne Einwilligung wird kein Ausweisfoto gespeichert.", "error"); return; }
+    const stamped = await stampKopie(dataUrl);
+    if(!stamped){ showToast("Foto konnte nicht als KOPIE gekennzeichnet werden. Bitte noch einmal aufnehmen.", "error"); return; }
+    photos.id[target.side] = { dataUrl: stamped, name: "KOPIE_" + name, takenAt: new Date().toISOString(), stamped: true };
     syncIdPhotoUI(true);
     return;
   }
@@ -1066,8 +1204,7 @@ function setTargetPhoto(target, dataUrl, name){
 function clearTargetPhoto(target){
   if(!isAuthed) return;
   if(target.type==="id"){
-    photos.id[target.side].dataUrl = null;
-    photos.id[target.side].name = null;
+    photos.id[target.side] = emptyIdPhoto();
     syncIdPhotoUI(true);
     return;
   }
@@ -1101,8 +1238,9 @@ async function captureCam(){
   const stamp = new Date().toISOString().slice(0,19).replace("T","_").replace(/:/g,"-");
   const name = targetLabel(camTarget).replace(/\s+/g,"_")+"_"+stamp+".jpg";
 
-  setTargetPhoto(camTarget, dataUrl, name);
+  const target = camTarget;
   closeCam();
+  await setTargetPhoto(target, dataUrl, name);
 }
 function closeCam(){
   stopCamStream();
@@ -1119,10 +1257,10 @@ document.getElementById("fallbackFile").addEventListener("change", async (e)=>{
   const dataUrl = await compressDataUrl(rawUrl, 1000, 0.7);
   const stamp = new Date().toISOString().slice(0,19).replace("T","_").replace(/:/g,"-");
   const name = targetLabel(fallbackTarget).replace(/\s+/g,"_")+"_"+stamp+".jpg";
-  setTargetPhoto(fallbackTarget, dataUrl, name);
-
+  const target = fallbackTarget;
   fallbackTarget = null;
   closeFileModal();
+  await setTargetPhoto(target, dataUrl, name);
 });
 
 /* Validation */
@@ -1175,6 +1313,8 @@ function collectCentralRecord(){
     time: document.getElementById("handoverTime").value,
     by: document.getElementById("handoverBy").value.trim(),
     idChecked: document.getElementById("idChecked").value,
+    idPhotoConsent: !!idConsent.given,
+    idPhotoConsentAt: idConsent.given ? idConsent.at : null,
     notes: document.getElementById("handoverNotes").value.trim(),
     checklist: handoverItems
   };
@@ -1330,10 +1470,11 @@ async function savePhase(phase){
 
     // DSGVO-CLEANUP
     if(phase === "return") {
-      photos.id.front = {dataUrl:null,name:null};
-      photos.id.back = {dataUrl:null,name:null};
+      const hadPhotos = hasIdPhotos();
+      photos.id.front = emptyIdPhoto();
+      photos.id.back = emptyIdPhoto();
       syncIdPhotoUI(true);
-      showToast("Vorgang komplett abgeschlossen! (Ausweisfotos wurden gem. DSGVO automatisch vom Gerät gelöscht.)", "success");
+      showToast("Vorgang komplett abgeschlossen!" + (hadPhotos ? " Die Ausweiskopie wurde von diesem Gerät gelöscht." : ""), "success");
     }
 
   } finally {
@@ -1397,7 +1538,11 @@ async function openRecord(recordId){
     closedAt = null;
   }
 
+  purgeOldIdPhotos();
   const local = loadSensitiveLocal(recordId);
+  if(local?.idConsent?.given) idConsent = local.idConsent;
+  else if(central?.handover?.idPhotoConsent) idConsent = { given:true, at: central.handover.idPhotoConsentAt || null };
+  else idConsent = { given:false, at:null };
 
   sigPads.sigHCustomer.clear(); sigPads.sigHStaff.clear(); sigPads.sigRCustomer.clear(); sigPads.sigRStaff.clear();
 
@@ -1413,16 +1558,16 @@ async function openRecord(recordId){
       });
     }
 
-    photos.id.front = local.idFront || {dataUrl:null,name:null};
-    photos.id.back  = local.idBack  || {dataUrl:null,name:null};
+    photos.id.front = (local.idFront?.stamped && local.idFront) || emptyIdPhoto();
+    photos.id.back  = (local.idBack?.stamped && local.idBack)  || emptyIdPhoto();
     syncIdPhotoUI(false);
     drawDataUrlOnCanvas("sigHCustomer", local.sigHCustomer);
     drawDataUrlOnCanvas("sigHStaff", local.sigHStaff);
     drawDataUrlOnCanvas("sigRCustomer", local.sigRCustomer);
     drawDataUrlOnCanvas("sigRStaff", local.sigRStaff);
   }else{
-    photos.id.front = {dataUrl:null,name:null};
-    photos.id.back  = {dataUrl:null,name:null};
+    photos.id.front = emptyIdPhoto();
+    photos.id.back  = emptyIdPhoto();
     syncIdPhotoUI(false);
   }
 
@@ -1465,8 +1610,9 @@ function resetAll(){
   document.getElementById("customerPhone").value = "";
   document.getElementById("bookingLookupInfo").textContent = "";
 
-  photos.id.front = {dataUrl:null,name:null};
-  photos.id.back  = {dataUrl:null,name:null};
+  photos.id.front = emptyIdPhoto();
+  photos.id.back  = emptyIdPhoto();
+  idConsent = { given:false, at:null };
   syncIdPhotoUI(true);
 
   document.getElementById("handoverDate").value = nowLocalDate();
@@ -1652,23 +1798,30 @@ async function generatePdfBlob(phase){
     }
     y += 6;
 
-    if(phase==="handover" && (photos.id.front.dataUrl || photos.id.back.dataUrl)){
-      y = ensureSpace(pdf, y, 6 + 4 + 50);
-      pdf.setFont(undefined, "bold"); pdf.setTextColor(11,42,58);
-      pdf.text("Ausweis-Fotos (lokal gesichert)", 20, y); y += 6;
-
-      pdf.setFont(undefined, "normal"); pdf.setTextColor(11,18,32);
-      const fmtF = guessImageFormat(photos.id.front.dataUrl) || "JPEG";
-      const fmtB = guessImageFormat(photos.id.back.dataUrl) || "JPEG";
-      const boxW = 80, boxH = 50, x1 = 20, x2 = 110;
-
-      pdf.text("Vorderseite", x1, y);
-      pdf.text("Rückseite", x2, y);
-      y += 4;
-
-      if(photos.id.front.dataUrl) await addImageContain(pdf, photos.id.front.dataUrl, fmtF, x1, y, boxW, boxH);
-      if(photos.id.back.dataUrl) await addImageContain(pdf, photos.id.back.dataUrl, fmtB, x2, y, boxW, boxH);
-      y += boxH + 8;
+    // Ausweis: nur Textvermerk. Ausweisfotos kommen NIE ins PDF (es wird per Mail verschickt).
+    {
+      const fmtDT = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("de-DE") + ", " + d.toLocaleTimeString("de-DE", { hour:"2-digit", minute:"2-digit" }) + " Uhr"; };
+      const idLines = [];
+      if(phase==="handover"){
+        const doc = document.getElementById("idChecked").value;
+        idLines.push("Geprüftes Dokument: " + (doc || "-"));
+        if(idConsent.given && hasIdPhotos()){
+          idLines.push("Ausweiskopie: Mit Einwilligung des Mieters" + (idConsent.at ? " (" + fmtDT(idConsent.at) + ")" : "") + " fotografiert und als KOPIE gekennzeichnet. Die Kopie liegt nur auf dem Gerät des Vermieters, ist nicht Teil dieses Protokolls, wird nicht weitergegeben und mit der Rückgabe gelöscht, spätestens " + ID_PHOTO_MAX_DAYS + " Tage nach der Übergabe. Die Einwilligung kann jederzeit widerrufen werden; die Kopie wird dann sofort gelöscht.");
+        }else{
+          idLines.push("Ausweiskopie: keine.");
+        }
+      }else if(hasIdPhotos()){
+        idLines.push("Ausweiskopie: wird mit Abschluss dieser Rückgabe vom Gerät des Vermieters gelöscht.");
+      }
+      if(idLines.length){
+        const wrapped = idLines.flatMap(t => pdf.splitTextToSize(t, 170));
+        y = ensureSpace(pdf, y, 6 + wrapped.length * 5);
+        pdf.setFont(undefined, "bold"); pdf.setTextColor(11,42,58);
+        pdf.text("Ausweisprüfung", 20, y); y += 6;
+        pdf.setFont(undefined, "normal"); pdf.setTextColor(11,18,32);
+        for(const ln of wrapped){ y = ensureSpace(pdf, y, 5); pdf.text(ln, 20, y); y += 5; }
+        y += 6;
+      }
     }
 
     y = ensureSpace(pdf, y, 12);
@@ -1812,6 +1965,7 @@ function updateShareStatus(){
 /* Init */
 async function init(){
   setNetStatus();
+  purgeOldIdPhotos();
   try {
     sigPads.sigHCustomer = setupSignature("sigHCustomer");
     sigPads.sigHStaff = setupSignature("sigHStaff");
